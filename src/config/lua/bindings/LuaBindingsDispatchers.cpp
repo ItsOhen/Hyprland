@@ -68,7 +68,13 @@ static int dsp_moveGroupWindow(lua_State* L) {
 }
 
 static int dsp_lockGroups(lua_State* L) {
-    return Internal::checkResult(L, CA::lockGroups(sc<CA::eTogglableAction>((int)lua_tonumber(L, lua_upvalueindex(1)))));
+    const auto action = sc<CA::eTogglableAction>(lua_tointeger(L, lua_upvalueindex(1)));
+    const bool all    = lua_toboolean(L, lua_upvalueindex(2));
+
+    if (all)
+        return Internal::checkResult(L, CA::lockGroups(action, true));
+
+    return Internal::checkResult(L, CA::lockGroups(action, Internal::windowFromUpval(L, 3)));
 }
 
 static int dsp_lockActiveGroup(lua_State* L) {
@@ -138,10 +144,26 @@ static int hlGroupActive(lua_State* L) {
 }
 
 static int hlGroupLock(lua_State* L) {
-    const auto action = Internal::tableToggleAction(L, 1);
+    if (!lua_istable(L, 1))
+        return Internal::configError(L, "hl.group.lock: expected a table { action, window? | \"all\" }");
 
-    lua_pushnumber(L, (int)action);
-    lua_pushcclosure(L, dsp_lockGroups, 1);
+    lua_getfield(L, 1, "window");
+    const bool all = lua_isstring(L, -1) && std::string_view(lua_tostring(L, -1)) == "all";
+    lua_pop(L, 1);
+
+    lua_pushinteger(L, (int)Internal::tableToggleAction(L, 1, "action"));
+    lua_pushboolean(L, all);
+
+    if (!all) {
+        if (auto selector = Internal::tableOptWindowSelector(L, 1, "window", "group.lock"))
+            lua_pushstring(L, selector->c_str());
+        else
+            lua_pushnil(L);
+    } else {
+        lua_pushnil(L);
+    }
+
+    lua_pushcclosure(L, dsp_lockGroups, 3);
     return 1;
 }
 

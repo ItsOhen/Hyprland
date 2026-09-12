@@ -1295,36 +1295,45 @@ ActionResult Actions::event(const std::string& data) {
     return {};
 }
 
-ActionResult Actions::lockGroups(eTogglableAction action) {
+ActionResult Actions::lockGroups(eTogglableAction action, bool all) {
+    if (!all)
+        return {};
+
+    auto& state = Desktop::windowState();
     switch (action) {
-        case TOGGLE_ACTION_TOGGLE: Desktop::windowState()->setGroupsLocked(!Desktop::windowState()->groupsLocked()); break;
-        case TOGGLE_ACTION_ENABLE: Desktop::windowState()->setGroupsLocked(true); break;
-        case TOGGLE_ACTION_DISABLE: Desktop::windowState()->setGroupsLocked(false); break;
+        case TOGGLE_ACTION_TOGGLE: state->setGroupsLocked(!state->groupsLocked()); break;
+        case TOGGLE_ACTION_ENABLE: state->setGroupsLocked(true); break;
+        case TOGGLE_ACTION_DISABLE: state->setGroupsLocked(false); break;
     }
 
-    IPC::Socket2::sock()->postEvent({.event = "lockgroups", .data = Desktop::windowState()->groupsLocked() ? "1" : "0"});
+    IPC::Socket2::sock()->postEvent({.event = "lockgroups", .data = state->groupsLocked() ? "1" : "0"});
     Desktop::globalWindowController()->updateAllWindowsDecorations();
 
     return {};
 }
 
-ActionResult Actions::lockActiveGroup(eTogglableAction action) {
-    const auto PWINDOW = Desktop::focusState()->window();
-    if (!PWINDOW)
+ActionResult Actions::lockGroups(eTogglableAction action, std::optional<PHLWINDOW> window) {
+    auto win = xtract(window);
+    if (!win)
         return actionError("No window found", eActionErrorLevel::INFO, eActionErrorCode::NO_TARGET);
 
-    if (!PWINDOW->grouping().group())
+    WP<Desktop::View::CGroup> group = win->grouping().group();
+    if (!group.lock())
         return actionError("Window not in a group", eActionErrorLevel::WARNING, eActionErrorCode::INVALID_STATE);
 
     switch (action) {
-        case TOGGLE_ACTION_TOGGLE: PWINDOW->grouping().group()->setLocked(!PWINDOW->grouping().group()->locked()); break;
-        case TOGGLE_ACTION_ENABLE: PWINDOW->grouping().group()->setLocked(true); break;
-        case TOGGLE_ACTION_DISABLE: PWINDOW->grouping().group()->setLocked(false); break;
+        case TOGGLE_ACTION_TOGGLE: group->setLocked(!group->locked()); break;
+        case TOGGLE_ACTION_ENABLE: group->setLocked(true); break;
+        case TOGGLE_ACTION_DISABLE: group->setLocked(false); break;
     }
 
-    PWINDOW->presentation().refreshValues();
+    win->presentation().refreshValues();
 
     return {};
+}
+
+ActionResult Actions::lockActiveGroup(eTogglableAction action) {
+    return lockGroups(action, Desktop::focusState()->window());
 }
 
 static void moveWindowIntoGroupHelper(PHLWINDOW pWindow, PHLWINDOW pWindowInDirection) {
